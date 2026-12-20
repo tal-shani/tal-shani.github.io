@@ -27,8 +27,10 @@
       color: var(--ink);
     }
     * { box-sizing: border-box; }
+    html { background: var(--paper); }
     body {
       margin: 0;
+      min-height: 100vh;
       min-height: 100svh;
       display: grid;
       place-items: center;
@@ -127,15 +129,18 @@
     .arrow { font: 400 12px/1 Arial, sans-serif; }
     .colophon { color: var(--muted); font: 400 11px/1.4 "IBM Plex Mono", monospace; }
     @media (max-width: 640px) {
-      body { padding: 28px 22px 24px; place-items: start center; }
-      .masthead { display: block; margin-bottom: 19px; }
+      body {
+        padding: 22px 20px 16px;
+        place-items: start center;
+      }
+      .masthead { display: block; margin-bottom: 16px; }
       h1 { font-size: 37px; }
       .meta { margin-top: 6px; }
       canvas { aspect-ratio: 16 / 10; }
-      .plate { margin-bottom: 23px; }
-      .bio { font-size: 16px; line-height: 1.62; }
-      .bio p + p { margin-top: 13px; }
-      footer { display: block; margin-top: 19px; padding-top: 0; }
+      .plate { margin-bottom: 18px; }
+      .bio { font-size: 16px; line-height: 1.58; }
+      .bio p + p { margin-top: 12px; }
+      footer { display: block; margin-top: 16px; padding-top: 0; }
       .links { justify-content: space-between; gap: 0; flex-wrap: nowrap; }
       .links a {
         min-height: 44px;
@@ -144,6 +149,43 @@
         white-space: nowrap;
       }
       .colophon { display: none; }
+    }
+    @media (max-width: 640px) and (max-height: 700px) {
+      body { padding: 14px 18px 10px; }
+      .masthead { margin-bottom: 11px; }
+      h1 { font-size: 34px; }
+      .plate { margin-bottom: 12px; }
+      .bio { font-size: 15.5px; line-height: 1.5; }
+      .bio p + p { margin-top: 10px; }
+      footer { margin-top: 11px; }
+    }
+    @media (max-width: 640px) and (max-height: 580px) {
+      body { padding: 8px 16px 6px; }
+      .masthead { margin-bottom: 7px; }
+      h1 { font-size: 30px; }
+      .meta { margin-top: 3px; }
+      .plate { margin-bottom: 8px; }
+      .bio { font-size: 15px; line-height: 1.42; }
+      .bio p + p { margin-top: 7px; }
+      footer { margin-top: 6px; }
+      .links a { min-height: 44px; padding: 10px 0; }
+    }
+    @media (min-width: 641px) and (max-height: 800px) {
+      body { padding: 26px 24px; }
+      .masthead { margin-bottom: 16px; }
+      h1 { font-size: 56px; }
+      .plate { margin-bottom: 18px; }
+      .bio { font-size: 17.5px; line-height: 1.58; }
+      .bio p + p { margin-top: 12px; }
+      footer { margin-top: 16px; padding-top: 14px; }
+    }
+    /* Genuinely short viewports keep the natural reading layout and may scroll. */
+    @media (max-height: 500px) {
+      body {
+        min-height: 100svh;
+        padding: 20px 22px;
+        place-items: start center;
+      }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::after { transition: none !important; }
@@ -252,7 +294,45 @@
     const desktopCrop = { x: 24, y: 46, width: 1232, height: 505 };
     const mobileCrop = { x: 180, y: 50, width: 920, height: 575 };
     const mobile = matchMedia('(max-width: 640px)');
-    let crop = desktopCrop;
+    let crop = { ...desktopCrop };
+    const sameCrop = (a, b) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+    // Keep the alpaca, cliff lip, sailboat, and lower sky in frame when the
+    // plate has to become more panoramic to fit a short viewport.
+    function fitCrop(base, aspect) {
+      const height = Math.min(720, base.width / aspect);
+      if (height >= base.height - 0.5) return { ...base };
+      const hopTop = 168;
+      const boatBottom = 468;
+      let y = base.y + (base.height - height) * 0.38;
+      if (y > hopTop) y = hopTop;
+      if (y + height < boatBottom) y = boatBottom - height;
+      y = clamp(y, 0, 720 - height);
+      return { x: base.x, y, width: base.width, height };
+    }
+    function viewportHeight() {
+      return Math.round(window.visualViewport?.height || window.innerHeight);
+    }
+    function canvasBudget() {
+      const vh = viewportHeight();
+      const vw = window.innerWidth;
+      // Landscape phones and other genuinely short screens keep natural flow.
+      if (vh < 520 || (vw > vh && vh < 560)) return Infinity;
+      const body = getComputedStyle(document.body);
+      const masthead = document.querySelector('.masthead');
+      const plate = document.querySelector('.plate');
+      const bio = document.querySelector('.bio');
+      const footer = document.querySelector('footer');
+      const reserved =
+        parseFloat(body.paddingTop) + parseFloat(body.paddingBottom) +
+        masthead.getBoundingClientRect().height +
+        parseFloat(getComputedStyle(masthead).marginBottom) +
+        parseFloat(getComputedStyle(plate).marginBottom) +
+        bio.getBoundingClientRect().height +
+        footer.getBoundingClientRect().height +
+        parseFloat(getComputedStyle(footer).marginTop) +
+        2;
+      return vh - reserved - 2;
+    }
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     function smooth(a, b, v) {
       const t = clamp((v - a) / (b - a), 0, 1);
@@ -431,17 +511,26 @@
     }
 
     function layoutCanvas() {
-      const nextCrop = mobile.matches ? mobileCrop : desktopCrop;
+      const baseCrop = mobile.matches ? mobileCrop : desktopCrop;
       const dpr = window.devicePixelRatio || 1;
       const nextCell = Math.max(1, Math.round(dpr));
       // Fit whole print cells within the available device pixels, then size
       // the CSS box and backing store to the same exact device-pixel dimensions.
       const deviceWidth = art.clientWidth * dpr;
       const nextWidth = Math.max(1, Math.floor(deviceWidth / nextCell));
-      const nextHeight = Math.max(1, Math.round(nextWidth * nextCrop.height / nextCrop.width));
+      const idealHeight = Math.max(1, Math.round(nextWidth * baseCrop.height / baseCrop.width));
+      const budget = canvasBudget();
+      const maxHeight = Number.isFinite(budget)
+        ? Math.max(1, Math.floor((budget * dpr) / nextCell))
+        : idealHeight;
+      // If the remaining band is too thin for a readable scene, keep the
+      // natural plate size and allow the page to scroll.
+      const minReadable = Math.max(1, Math.round((mobile.matches ? 96 : 168) * dpr / nextCell));
+      const nextHeight = maxHeight < minReadable ? idealHeight : Math.min(idealHeight, Math.max(maxHeight, 1));
+      const nextCrop = fitCrop(baseCrop, nextWidth / nextHeight);
       canvas.style.width = `${nextWidth * nextCell / dpr}px`;
       canvas.style.height = `${nextHeight * nextCell / dpr}px`;
-      if (w === nextWidth && h === nextHeight && cell === nextCell && crop === nextCrop && frame) return;
+      if (w === nextWidth && h === nextHeight && cell === nextCell && sameCrop(crop, nextCrop) && frame) return;
       crop = nextCrop;
       w = nextWidth;
       h = nextHeight;
@@ -687,6 +776,7 @@
       layoutCanvas();
       new ResizeObserver(layoutCanvas).observe(art);
       window.addEventListener('resize', layoutCanvas);
+      window.visualViewport?.addEventListener('resize', layoutCanvas);
       window.__ready = true;
       start();
     })();
